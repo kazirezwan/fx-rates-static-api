@@ -1,0 +1,76 @@
+name: Pipeline + Pages
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "47 15 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write   # the pipeline commits its Parquet store to the `data` branch
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pipeline   # never let two runs write the store at once
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: ruff check pipeline tests
+      - run: pytest -q
+
+  run:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Restore the Parquet store from the data branch
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          url="https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git ls-remote --exit-code --heads "$url" data >/dev/null; then
+            git clone --quiet --depth 1 --branch data "$url" store
+          else
+            mkdir store && git -C store init --quiet -b data && git -C store remote add origin "$url"
+          fi
+      - name: Run the pipeline (live API)
+        run: python -m pipeline.run --store store --site _site
+      - name: Persist the store
+        run: |
+          cd store
+          git config user.name "pipeline-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "store unchanged"; else
+            git commit --quiet -m "data: run ${GITHUB_RUN_ID} ($(date -u +%FT%TZ))"
+            git push --quiet origin HEAD:data
+          fi
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    needs: run
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

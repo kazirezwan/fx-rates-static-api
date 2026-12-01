@@ -1,0 +1,16 @@
+[project]
+name = "fx-rates-static-api"
+version = "1.0.0"
+description = "Daily FX pipeline (ECB + secondary source for BDT) publishing a static versioned JSON/CSV API on GitHub Pages"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 130
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E501"]
